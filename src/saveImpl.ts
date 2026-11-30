@@ -1,6 +1,6 @@
-import * as cache from "@actions/cache";
 import * as core from "@actions/core";
 
+import * as backend from "./backend";
 import { Events, Inputs, State } from "./constants";
 import {
     IStateProvider,
@@ -19,7 +19,7 @@ export async function saveImpl(
 ): Promise<number | void> {
     let cacheId = -1;
     try {
-        if (!utils.isCacheFeatureAvailable()) {
+        if (!backend.usesS3() && !utils.isCacheFeatureAvailable()) {
             return;
         }
 
@@ -62,7 +62,7 @@ export async function saveImpl(
             Inputs.EnableCrossOsArchive
         );
 
-        cacheId = await cache.saveCache(
+        cacheId = await backend.saveCache(
             cachePaths,
             primaryKey,
             { uploadChunkSize: utils.getInputAsInt(Inputs.UploadChunkSize) },

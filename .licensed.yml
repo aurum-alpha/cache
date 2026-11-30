@@ -29,3 +29,6 @@ reviewed:
   - prettier # MIT
   - lodash # MIT
   - "@actions/http-client" # MIT
+  - ieee754 # BSD-3-Clause, via @aws-sdk/lib-storage
+  - readable-stream # MIT, via @aws-sdk/lib-storage
+  - string_decoder # MIT, via @aws-sdk/lib-storage

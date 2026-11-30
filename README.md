@@ -1,5 +1,42 @@
 # Cache action
 
+> [!NOTE]
+> **This is Aurum Alpha's fork of [`actions/cache`](https://github.com/actions/cache).**
+> It adds one thing: when the runner names an S3-compatible store, `cache`,
+> `restore` and `save` keep their entries there instead of in GitHub's cache
+> service. When it names none, the action is upstream's, unchanged. Inputs,
+> outputs, keys and archive format are the same either way.
+>
+> The runner controller sets these on a runner, and only while the store
+> answers its health check:
+>
+> | Variable | |
+> |---|---|
+> | `GHR_ACTIONS_CACHE_ENDPOINT` | The store's URL, e.g. `https://actions-cache.aj78.network` |
+> | `GHR_ACTIONS_CACHE_BUCKET` | The bucket |
+> | `GHR_ACTIONS_CACHE_ACCESS_KEY_ID` | The store's key, never `AWS_*`, so a job's own AWS credentials are untouched |
+> | `GHR_ACTIONS_CACHE_SECRET_ACCESS_KEY` | |
+> | `GHR_ACTIONS_CACHE_REGION` | Optional, default `garage` |
+>
+> All four required ones set uses the store; none set uses GitHub's cache; some
+> set warns once and uses GitHub's cache. A store that fails is a warning and a
+> miss, never a failed step, as upstream treats its own service: connects time
+> out after 2s, with one retry.
+>
+> Entries live at `<owner/repo>/<version>/<key>`, the version being upstream's
+> hash of the paths and compression method. Matching is GitHub's: the key
+> exactly, then the key as a prefix, then each restore key as a prefix, the
+> newest entry winning. An existing key is never overwritten.
+>
+> The fork's code is `src/backend.ts` and `src/s3/`; upstream's files change
+> only where `restoreImpl.ts` and `saveImpl.ts` call `backend` instead of
+> `@actions/cache`. `scripts/garage-dev.sh` starts a local Garage and
+> `scripts/s3-roundtrip.sh` runs the built action against it, as the
+> `S3 backend` workflow does. To take a new upstream release, merge its tag
+> into `main`, run `npm ci && npm run build`, and commit `dist/`.
+>
+> Plan and context: aurum-alpha/gha-runner-controller#818.
+
 This action allows caching dependencies and build outputs to improve workflow execution time.
 
 >Two other actions are available in addition to the primary `cache` action:
