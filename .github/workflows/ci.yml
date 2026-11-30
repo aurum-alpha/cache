@@ -32,6 +32,11 @@ jobs:
       contents: read
     uses: aurum-alpha/workflows/.github/workflows/job-freshness-gate.yml@main
 
+  # Runs so its findings stay visible, but ci-ok does not wait on it. This
+  # repository is a fork kept close to actions/cache: the standard's toolchain
+  # (pnpm, Node 26, TypeScript 7), exact pins and one workflow file would
+  # rewrite upstream's build and release and make every upstream merge
+  # conflict. ci-ok gates what the fork adds: its tests and the round trip.
   ci-conformance:
     permissions:
       contents: read
@@ -84,7 +89,7 @@ jobs:
         run: scripts/garage-dev.sh stop
 
   ci-ok:
-    needs: [freshness-gate, ci-conformance, test, round-trip]
+    needs: [freshness-gate, test, round-trip]
     if: always()
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
