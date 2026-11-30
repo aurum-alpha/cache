@@ -1,0 +1,95 @@
+name: CI
+
+# The fork's own CI, in its own file so upstream's workflows merge in
+# untouched. It carries the org's standard gate: ci-ok, the one check
+# main's ruleset requires, over the fork's tests and the S3 round trip.
+# Upstream's workflows (check-dist, licensed, workflow.yml, codeql) still
+# run beside it and are not part of ci-ok: they are upstream's to keep.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: ["**"]
+
+# Cancel superseded pull-request runs, never main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+# aurum-alpha/workflows is ours and tracked at @main; third-party actions are
+# pinned to a 40-hex SHA with their version beside it.
+
+jobs:
+  # Every graph root waits on this. No if: on this job, ever: a skip would
+  # propagate to every job below it.
+  freshness-gate:
+    permissions:
+      contents: read
+    uses: aurum-alpha/workflows/.github/workflows/job-freshness-gate.yml@main
+
+  ci-conformance:
+    permissions:
+      contents: read
+    uses: aurum-alpha/workflows/.github/workflows/job-ci-conformance.yml@main
+    secrets: inherit
+
+  # Upstream's unit tests and the fork's, with lint over the fork's sources.
+  test:
+    needs: [freshness-gate]
+    runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.x
+          cache: npm
+      - run: npm ci
+      - name: Lint
+        run: npx eslint 'src/**/*.ts' '__tests__/**/*.ts' && npx prettier --check 'src/**/*.ts' '__tests__/**/*.ts'
+      - name: Test
+        run: npm test
+
+  # Builds the action, starts a single-node Garage, and runs a save and
+  # restore through the built dist/ bundles against it: exact hit, prefix
+  # match, miss, an unreachable store, and the stock path with no store named.
+  round-trip:
+    needs: [freshness-gate]
+    runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.x
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Start Garage
+        run: scripts/garage-dev.sh >>"$GITHUB_ENV"
+      - name: Round trip
+        run: scripts/s3-roundtrip.sh
+      - name: Stop Garage
+        if: always()
+        run: scripts/garage-dev.sh stop
+
+  ci-ok:
+    needs: [freshness-gate, ci-conformance, test, round-trip]
+    if: always()
+    runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: aurum-alpha/workflows/.github/actions/ci-ok@main
+        with:
+          needs_json: ${{ toJSON(needs) }}

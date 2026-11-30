@@ -32,7 +32,7 @@
 > only where `restoreImpl.ts` and `saveImpl.ts` call `backend` instead of
 > `@actions/cache`. `scripts/garage-dev.sh` starts a local Garage and
 > `scripts/s3-roundtrip.sh` runs the built action against it, as the
-> `S3 backend` workflow does. To take a new upstream release, merge its tag
+> `round-trip` job in `ci.yml` does. To take a new upstream release, merge its tag
 > into `main`, run `npm ci && npm run build`, and commit `dist/`.
 >
 > Plan and context: aurum-alpha/gha-runner-controller#818.
