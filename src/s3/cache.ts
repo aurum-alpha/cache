@@ -10,6 +10,7 @@
 
 import * as core from "@actions/core";
 import {
+    CopyObjectCommand,
     GetObjectCommand,
     HeadObjectCommand,
     paginateListObjectsV2,
@@ -44,6 +45,12 @@ const CONNECT_TIMEOUT_MS = 2000;
 // Idle time on an open socket before a request is abandoned.
 const REQUEST_TIMEOUT_MS = 60000;
 const MAX_ATTEMPTS = 2;
+
+// An entry restored more than this long after it was written or last
+// refreshed has its LastModified moved to now (refresh). The store's
+// evictor removes the oldest LastModified first, so this makes it least
+// recently used, to within a day, at one cheap request per entry per day.
+export const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
 
 // Multipart upload: 32 MiB parts, four in flight.
 const UPLOAD_PART_SIZE = 32 * 1024 * 1024;
@@ -123,20 +130,31 @@ function isNotFound(error: unknown): boolean {
     return e?.name === "NotFound" || e?.$metadata?.httpStatusCode === 404;
 }
 
+/** The object's LastModified, or undefined when there is no such object. */
+async function head(
+    client: S3Client,
+    bucket: string,
+    key: string
+): Promise<{ lastModified?: Date } | undefined> {
+    try {
+        const out = await client.send(
+            new HeadObjectCommand({ Bucket: bucket, Key: key })
+        );
+        return { lastModified: out.LastModified };
+    } catch (error) {
+        if (isNotFound(error)) {
+            return undefined;
+        }
+        throw error;
+    }
+}
+
 async function exists(
     client: S3Client,
     bucket: string,
     key: string
 ): Promise<boolean> {
-    try {
-        await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-        return true;
-    } catch (error) {
-        if (isNotFound(error)) {
-            return false;
-        }
-        throw error;
-    }
+    return (await head(client, bucket, key)) !== undefined;
 }
 
 /** The most recently written key under a prefix, or undefined. */
@@ -144,7 +162,7 @@ async function newestUnder(
     client: S3Client,
     bucket: string,
     prefix: string
-): Promise<string | undefined> {
+): Promise<{ key: string; lastModified: Date } | undefined> {
     let newest: { key: string; at: number } | undefined;
     for await (const page of paginateListObjectsV2(
         { client },
@@ -157,7 +175,7 @@ async function newestUnder(
             }
         }
     }
-    return newest?.key;
+    return newest && { key: newest.key, lastModified: new Date(newest.at) };
 }
 
 /**
@@ -171,18 +189,70 @@ export async function findEntry(
     bucket: string,
     prefix: string,
     keys: string[]
-): Promise<{ cacheKey: string; objectKey: string } | undefined> {
+): Promise<
+    { cacheKey: string; objectKey: string; lastModified?: Date } | undefined
+> {
     const [primaryKey] = keys;
-    if (await exists(client, bucket, prefix + primaryKey)) {
-        return { cacheKey: primaryKey, objectKey: prefix + primaryKey };
+    const exact = await head(client, bucket, prefix + primaryKey);
+    if (exact) {
+        return {
+            cacheKey: primaryKey,
+            objectKey: prefix + primaryKey,
+            lastModified: exact.lastModified
+        };
     }
     for (const key of keys) {
-        const objectKey = await newestUnder(client, bucket, prefix + key);
-        if (objectKey) {
-            return { cacheKey: objectKey.slice(prefix.length), objectKey };
+        const newest = await newestUnder(client, bucket, prefix + key);
+        if (newest) {
+            return {
+                cacheKey: newest.key.slice(prefix.length),
+                objectKey: newest.key,
+                lastModified: newest.lastModified
+            };
         }
     }
     return undefined;
+}
+
+/**
+ * Marks an entry as used now by copying it onto itself, which moves its
+ * LastModified forward. The store shares the data, so nothing is uploaded
+ * again. Skipped for an entry refreshed or written within REFRESH_AFTER_MS,
+ * and best effort: a failure is logged and never fails the restore.
+ */
+export async function refresh(
+    client: S3Client,
+    bucket: string,
+    objectKey: string,
+    lastModified: Date | undefined,
+    now: Date = new Date()
+): Promise<boolean> {
+    if (
+        lastModified &&
+        now.getTime() - lastModified.getTime() < REFRESH_AFTER_MS
+    ) {
+        return false;
+    }
+    try {
+        await client.send(
+            new CopyObjectCommand({
+                Bucket: bucket,
+                Key: objectKey,
+                CopySource: `${bucket}/${objectKey
+                    .split("/")
+                    .map(encodeURIComponent)
+                    .join("/")}`,
+                MetadataDirective: "REPLACE"
+            })
+        );
+        core.debug(`Refreshed ${objectKey}`);
+        return true;
+    } catch (error) {
+        core.debug(
+            `Failed to refresh ${objectKey}: ${(error as Error).message}`
+        );
+        return false;
+    }
 }
 
 async function download(
@@ -247,6 +317,12 @@ export async function restoreCache(
         }
         if (options?.lookupOnly) {
             core.info("Lookup only - skipping download");
+            await refresh(
+                client,
+                config.bucket,
+                entry.objectKey,
+                entry.lastModified
+            );
             return entry.cacheKey;
         }
 
@@ -268,6 +344,12 @@ export async function restoreCache(
 
         await extractTar(archivePath, compressionMethod);
         core.info("Cache restored successfully");
+        await refresh(
+            client,
+            config.bucket,
+            entry.objectKey,
+            entry.lastModified
+        );
         return entry.cacheKey;
     } catch (error) {
         core.warning(`Failed to restore: ${(error as Error).message}`);

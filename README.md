@@ -28,6 +28,12 @@
 > exactly, then the key as a prefix, then each restore key as a prefix, the
 > newest entry winning. An existing key is never overwritten.
 >
+> A restore that hits an entry last written or refreshed more than a day ago
+> copies it onto itself, which moves its `LastModified` to now without
+> uploading anything. The store evicts the oldest `LastModified` first, and
+> only when it is nearly full, so this makes eviction least recently used. A
+> failed refresh is logged at debug and never fails the restore.
+>
 > The fork's code is `src/backend.ts` and `src/s3/`; upstream's files change
 > only where `restoreImpl.ts` and `saveImpl.ts` call `backend` instead of
 > `@actions/cache`. `scripts/garage-dev.sh` starts a local Garage and

@@ -128760,6 +128760,11 @@ const CONNECT_TIMEOUT_MS = 2000;
 // Idle time on an open socket before a request is abandoned.
 const REQUEST_TIMEOUT_MS = 60000;
 const MAX_ATTEMPTS = 2;
+// An entry restored more than this long after it was written or last
+// refreshed has its LastModified moved to now (refresh). The store's
+// evictor removes the oldest LastModified first, so this makes it least
+// recently used, to within a day, at one cheap request per entry per day.
+const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
 // Multipart upload: 32 MiB parts, four in flight.
 const UPLOAD_PART_SIZE = (/* unused pure expression or super */ null && (32 * 1024 * 1024));
 const UPLOAD_QUEUE_SIZE = 4;
@@ -128814,17 +128819,21 @@ function isNotFound(error) {
     const e = error;
     return e?.name === "NotFound" || e?.$metadata?.httpStatusCode === 404;
 }
-async function cache_exists(client, bucket, key) {
+/** The object's LastModified, or undefined when there is no such object. */
+async function head(client, bucket, key) {
     try {
-        await client.send(new dist_cjs.HeadObjectCommand({ Bucket: bucket, Key: key }));
-        return true;
+        const out = await client.send(new dist_cjs.HeadObjectCommand({ Bucket: bucket, Key: key }));
+        return { lastModified: out.LastModified };
     }
     catch (error) {
         if (isNotFound(error)) {
-            return false;
+            return undefined;
         }
         throw error;
     }
+}
+async function cache_exists(client, bucket, key) {
+    return (await head(client, bucket, key)) !== undefined;
 }
 /** The most recently written key under a prefix, or undefined. */
 async function newestUnder(client, bucket, prefix) {
@@ -128837,7 +128846,7 @@ async function newestUnder(client, bucket, prefix) {
             }
         }
     }
-    return newest?.key;
+    return newest && { key: newest.key, lastModified: new Date(newest.at) };
 }
 /**
  * The entry to restore, matched as GitHub matches: the primary key exactly,
@@ -128847,16 +128856,54 @@ async function newestUnder(client, bucket, prefix) {
  */
 async function findEntry(client, bucket, prefix, keys) {
     const [primaryKey] = keys;
-    if (await cache_exists(client, bucket, prefix + primaryKey)) {
-        return { cacheKey: primaryKey, objectKey: prefix + primaryKey };
+    const exact = await head(client, bucket, prefix + primaryKey);
+    if (exact) {
+        return {
+            cacheKey: primaryKey,
+            objectKey: prefix + primaryKey,
+            lastModified: exact.lastModified
+        };
     }
     for (const key of keys) {
-        const objectKey = await newestUnder(client, bucket, prefix + key);
-        if (objectKey) {
-            return { cacheKey: objectKey.slice(prefix.length), objectKey };
+        const newest = await newestUnder(client, bucket, prefix + key);
+        if (newest) {
+            return {
+                cacheKey: newest.key.slice(prefix.length),
+                objectKey: newest.key,
+                lastModified: newest.lastModified
+            };
         }
     }
     return undefined;
+}
+/**
+ * Marks an entry as used now by copying it onto itself, which moves its
+ * LastModified forward. The store shares the data, so nothing is uploaded
+ * again. Skipped for an entry refreshed or written within REFRESH_AFTER_MS,
+ * and best effort: a failure is logged and never fails the restore.
+ */
+async function refresh(client, bucket, objectKey, lastModified, now = new Date()) {
+    if (lastModified &&
+        now.getTime() - lastModified.getTime() < REFRESH_AFTER_MS) {
+        return false;
+    }
+    try {
+        await client.send(new dist_cjs.CopyObjectCommand({
+            Bucket: bucket,
+            Key: objectKey,
+            CopySource: `${bucket}/${objectKey
+                .split("/")
+                .map(encodeURIComponent)
+                .join("/")}`,
+            MetadataDirective: "REPLACE"
+        }));
+        core_debug(`Refreshed ${objectKey}`);
+        return true;
+    }
+    catch (error) {
+        core_debug(`Failed to refresh ${objectKey}: ${error.message}`);
+        return false;
+    }
 }
 async function download(client, bucket, objectKey, archivePath) {
     const response = await client.send(new dist_cjs.GetObjectCommand({ Bucket: bucket, Key: objectKey }));
@@ -128893,6 +128940,7 @@ async function cache_restoreCache(config, paths, primaryKey, restoreKeys, option
         }
         if (options?.lookupOnly) {
             info("Lookup only - skipping download");
+            await refresh(client, config.bucket, entry.objectKey, entry.lastModified);
             return entry.cacheKey;
         }
         archivePath = external_path_.join(await cacheUtils_createTempDirectory(), cacheUtils_getCacheFileName(compressionMethod));
@@ -128908,6 +128956,7 @@ async function cache_restoreCache(config, paths, primaryKey, restoreKeys, option
         }
         await extractTar(archivePath, compressionMethod);
         info("Cache restored successfully");
+        await refresh(client, config.bucket, entry.objectKey, entry.lastModified);
         return entry.cacheKey;
     }
     catch (error) {
