@@ -2,6 +2,7 @@ export default {
     clearMocks: true,
     moduleFileExtensions: ["js", "ts"],
     roots: ["<rootDir>/__tests__"],
+    setupFiles: ["<rootDir>/jest.setup.cjs"],
     testEnvironment: "node",
     testMatch: ["**/*.test.ts"],
     transform: {
