@@ -19,8 +19,16 @@ export async function saveImpl(
 ): Promise<number | void> {
     let cacheId = -1;
     try {
-        if (!backend.usesS3() && !utils.isCacheFeatureAvailable()) {
-            return;
+        if (!backend.usesS3()) {
+            if (!backend.savesToGitHub()) {
+                core.info(
+                    `No LAN cache store on this runner and ${Inputs.GitHubSave} is not "always": not saving to GitHub's cache.`
+                );
+                return;
+            }
+            if (!utils.isCacheFeatureAvailable()) {
+                return;
+            }
         }
 
         if (!utils.isValidEvent()) {
