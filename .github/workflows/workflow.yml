@@ -60,6 +60,9 @@ jobs:
         path: |
           test-cache
           ~/test-cache
+        # These jobs run on GitHub's runners and test its cache, which the fork
+        # saves to only when asked.
+        github-save: always
 
   test-restore:
     needs: test-save
@@ -179,6 +182,9 @@ jobs:
       with:
         key: test-proxy-${{ github.run_id }}
         path: test-cache
+        # These jobs run on GitHub's runners and test its cache, which the fork
+        # saves to only when asked.
+        github-save: always
 
   test-proxy-restore:
     needs: test-proxy-save
