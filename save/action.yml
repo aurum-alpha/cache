@@ -15,6 +15,10 @@ inputs:
     description: 'An optional boolean when enabled, allows windows runners to save caches that can be restored on other platforms'
     default: 'false'
     required: false
+  github-save:
+    description: 'With no LAN cache store on the runner, whether to save to GitHub''s cache: "never" (the default) or "always". A LAN store is always saved to.'
+    default: 'never'
+    required: false
 runs:
   using: 'node24'
   main: '../dist/save-only/index.js'

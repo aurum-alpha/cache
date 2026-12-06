@@ -128715,6 +128715,37 @@ function saveCacheV2(paths_1, key_1, options_1) {
     });
 }
 //# sourceMappingURL=cache.js.map
+;// CONCATENATED MODULE: ./src/constants.ts
+var constants_Inputs;
+(function (Inputs) {
+    Inputs["Key"] = "key";
+    Inputs["Path"] = "path";
+    Inputs["RestoreKeys"] = "restore-keys";
+    Inputs["UploadChunkSize"] = "upload-chunk-size";
+    Inputs["EnableCrossOsArchive"] = "enableCrossOsArchive";
+    Inputs["FailOnCacheMiss"] = "fail-on-cache-miss";
+    Inputs["LookupOnly"] = "lookup-only";
+    Inputs["GitHubSave"] = "github-save"; // Input for cache, save action
+})(constants_Inputs || (constants_Inputs = {}));
+var Outputs;
+(function (Outputs) {
+    Outputs["CacheHit"] = "cache-hit";
+    Outputs["CachePrimaryKey"] = "cache-primary-key";
+    Outputs["CacheMatchedKey"] = "cache-matched-key"; // Output from restore action
+})(Outputs || (Outputs = {}));
+var State;
+(function (State) {
+    State["CachePrimaryKey"] = "CACHE_KEY";
+    State["CacheMatchedKey"] = "CACHE_RESULT";
+})(State || (State = {}));
+var Events;
+(function (Events) {
+    Events["Key"] = "GITHUB_EVENT_NAME";
+    Events["Push"] = "push";
+    Events["PullRequest"] = "pull_request";
+})(Events || (Events = {}));
+const RefKey = "GITHUB_REF";
+
 // EXTERNAL MODULE: ./node_modules/@aws-sdk/client-s3/dist-cjs/index.js
 var dist_cjs = __nccwpck_require__(3711);
 // EXTERNAL MODULE: ./node_modules/@aws-sdk/lib-storage/dist-cjs/index.js
@@ -129097,9 +129128,31 @@ function resetWarnings() {
 
 
 
+
+
 /** True when the runner names an S3 store, whatever GitHub's service says. */
 function usesS3() {
     return config_getS3Config() !== undefined;
+}
+/**
+ * Whether a save may go to GitHub's cache service, read from `github-save`.
+ *
+ * GitHub's cache is billed storage, and an entry a pull request saves there
+ * is readable by that pull request alone. So with no LAN store the fork
+ * saves nothing unless the step says `always`. The LAN store keeps entries
+ * per repository and is not billed, so it is not asked: `saveImpl` reads
+ * this only when `usesS3()` is false. Unset is `never`, and so is a value
+ * this does not know, with a warning.
+ */
+function savesToGitHub() {
+    const value = core.getInput(Inputs.GitHubSave).trim().toLowerCase();
+    if (value === "always") {
+        return true;
+    }
+    if (value !== "" && value !== "never") {
+        core.warning(`${Inputs.GitHubSave} is "${value}", which is neither "never" nor "always"; not saving to GitHub's cache.`);
+    }
+    return false;
 }
 async function backend_restoreCache(paths, primaryKey, restoreKeys, options, enableCrossOsArchive) {
     const config = config_getS3Config();
@@ -129115,36 +129168,6 @@ async function backend_saveCache(paths, key, options, enableCrossOsArchive) {
     }
     return cache.saveCache(paths, key, options, enableCrossOsArchive);
 }
-
-;// CONCATENATED MODULE: ./src/constants.ts
-var Inputs;
-(function (Inputs) {
-    Inputs["Key"] = "key";
-    Inputs["Path"] = "path";
-    Inputs["RestoreKeys"] = "restore-keys";
-    Inputs["UploadChunkSize"] = "upload-chunk-size";
-    Inputs["EnableCrossOsArchive"] = "enableCrossOsArchive";
-    Inputs["FailOnCacheMiss"] = "fail-on-cache-miss";
-    Inputs["LookupOnly"] = "lookup-only"; // Input for cache, restore action
-})(Inputs || (Inputs = {}));
-var Outputs;
-(function (Outputs) {
-    Outputs["CacheHit"] = "cache-hit";
-    Outputs["CachePrimaryKey"] = "cache-primary-key";
-    Outputs["CacheMatchedKey"] = "cache-matched-key"; // Output from restore action
-})(Outputs || (Outputs = {}));
-var State;
-(function (State) {
-    State["CachePrimaryKey"] = "CACHE_KEY";
-    State["CacheMatchedKey"] = "CACHE_RESULT";
-})(State || (State = {}));
-var Events;
-(function (Events) {
-    Events["Key"] = "GITHUB_EVENT_NAME";
-    Events["Push"] = "push";
-    Events["PullRequest"] = "pull_request";
-})(Events || (Events = {}));
-const RefKey = "GITHUB_REF";
 
 ;// CONCATENATED MODULE: ./src/stateProvider.ts
 
@@ -129253,15 +129276,15 @@ async function restoreImpl(stateProvider, earlyExit) {
             logWarning(`Event Validation Error: The event type ${process.env[Events.Key]} is not supported because it's not tied to a branch or tag ref.`);
             return;
         }
-        const primaryKey = getInput(Inputs.Key, { required: true });
+        const primaryKey = getInput(constants_Inputs.Key, { required: true });
         stateProvider.setState(State.CachePrimaryKey, primaryKey);
-        const restoreKeys = getInputAsArray(Inputs.RestoreKeys);
-        const cachePaths = getInputAsArray(Inputs.Path, {
+        const restoreKeys = getInputAsArray(constants_Inputs.RestoreKeys);
+        const cachePaths = getInputAsArray(constants_Inputs.Path, {
             required: true
         });
-        const enableCrossOsArchive = getInputAsBool(Inputs.EnableCrossOsArchive);
-        const failOnCacheMiss = getInputAsBool(Inputs.FailOnCacheMiss);
-        const lookupOnly = getInputAsBool(Inputs.LookupOnly);
+        const enableCrossOsArchive = getInputAsBool(constants_Inputs.EnableCrossOsArchive);
+        const failOnCacheMiss = getInputAsBool(constants_Inputs.FailOnCacheMiss);
+        const lookupOnly = getInputAsBool(constants_Inputs.LookupOnly);
         const cacheKey = await backend_restoreCache(cachePaths, primaryKey, restoreKeys, { lookupOnly: lookupOnly }, enableCrossOsArchive);
         if (!cacheKey) {
             // `cache-hit` is intentionally not set to `false` here to preserve existing behavior
@@ -129277,7 +129300,7 @@ async function restoreImpl(stateProvider, earlyExit) {
         }
         // Store the matched cache key in states
         stateProvider.setState(State.CacheMatchedKey, cacheKey);
-        const isExactKeyMatch = actionUtils_isExactKeyMatch(getInput(Inputs.Key, { required: true }), cacheKey);
+        const isExactKeyMatch = actionUtils_isExactKeyMatch(getInput(constants_Inputs.Key, { required: true }), cacheKey);
         setOutput(Outputs.CacheHit, isExactKeyMatch.toString());
         if (lookupOnly) {
             info(`Cache found and can be restored from key: ${cacheKey}`);

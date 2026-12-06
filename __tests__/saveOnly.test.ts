@@ -47,6 +47,8 @@ const testUtils = await import("../src/utils/testUtils");
 
 beforeEach(() => {
     jest.clearAllMocks();
+    // These suites test the GitHub save path, which runs only when asked for.
+    testUtils.setInput(Inputs.GitHubSave, "always");
     (core.getInput as jest.Mock).mockImplementation(
         (name: string, options?: { required?: boolean }) => {
             const val =

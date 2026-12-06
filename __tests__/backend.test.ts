@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 
 jest.unstable_mockModule("@actions/core", () => ({
+    getInput: jest.fn(
+        (name: string) =>
+            process.env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] ?? ""
+    ),
     warning: jest.fn(),
     info: jest.fn(),
     debug: jest.fn()
@@ -14,6 +18,7 @@ jest.unstable_mockModule("../src/s3/cache", () => ({
     saveCache: jest.fn(async () => 1)
 }));
 
+const core = await import("@actions/core");
 const cache = await import("@actions/cache");
 const s3 = await import("../src/s3/cache");
 const { Env } = await import("../src/s3/config");
@@ -70,4 +75,29 @@ test("with a store, restore and save go to S3 and never to GitHub", async () => 
     await expect(backend.saveCache(["p"], "k")).resolves.toBe(1);
     expect(cache.restoreCache).not.toHaveBeenCalled();
     expect(cache.saveCache).not.toHaveBeenCalled();
+});
+
+const gitHubSaveInput = "INPUT_GITHUB-SAVE";
+
+test.each([
+    ["unset", undefined, false],
+    ["never", "never", false],
+    ["always", "always", true],
+    ["any case and spaces", "  Always ", true]
+])("github-save %s", (_name, value, expected) => {
+    if (value === undefined) {
+        delete process.env[gitHubSaveInput];
+    } else {
+        process.env[gitHubSaveInput] = value;
+    }
+    expect(backend.savesToGitHub()).toBe(expected);
+    expect(core.warning).not.toHaveBeenCalled();
+    delete process.env[gitHubSaveInput];
+});
+
+test("an unknown github-save value warns and does not save to GitHub", () => {
+    process.env[gitHubSaveInput] = "main-only";
+    expect(backend.savesToGitHub()).toBe(false);
+    expect(core.warning).toHaveBeenCalledTimes(1);
+    delete process.env[gitHubSaveInput];
 });

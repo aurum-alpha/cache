@@ -39,15 +39,25 @@ jest.unstable_mockModule("@actions/cache", () => ({
     }
 }));
 
+// The LAN store, so a test can name one without a network.
+jest.unstable_mockModule("../src/s3/cache", () => ({
+    restoreCache: jest.fn(),
+    saveCache: jest.fn(async () => 1)
+}));
+
 const core = await import("@actions/core");
 const cache = await import("@actions/cache");
 const { Events, Inputs, RefKey } = await import("../src/constants");
 const { saveImpl } = await import("../src/saveImpl");
 const { StateProvider } = await import("../src/stateProvider");
 const testUtils = await import("../src/utils/testUtils");
+const s3 = await import("../src/s3/cache");
+const { Env } = await import("../src/s3/config");
 
 beforeEach(() => {
     jest.clearAllMocks();
+    // These suites test the GitHub save path, which runs only when asked for.
+    testUtils.setInput(Inputs.GitHubSave, "always");
     (core.getInput as jest.Mock).mockImplementation(
         (name: string, options?: { required?: boolean }) => {
             const val =
@@ -281,4 +291,52 @@ test("save with valid inputs uploads a cache", async () => {
     );
 
     expect(core.setFailed).toHaveBeenCalledTimes(0);
+});
+
+function nameStore(): void {
+    process.env[Env.Endpoint] = "https://actions-cache.aj78.network";
+    process.env[Env.Bucket] = "actions-cache";
+    process.env[Env.AccessKeyId] = "GKexample";
+    process.env[Env.SecretAccessKey] = "secret";
+}
+
+function forgetStore(): void {
+    for (const name of Object.values(Env)) {
+        delete process.env[name];
+    }
+}
+
+test.each([["never"], [""]])(
+    "with no LAN store, github-save %j saves nothing",
+    async value => {
+        testUtils.setInput(Inputs.GitHubSave, value);
+        testUtils.setInput(Inputs.Path, "node_modules");
+
+        await saveImpl(new StateProvider());
+
+        expect(cache.saveCache).not.toHaveBeenCalled();
+        expect(s3.saveCache).not.toHaveBeenCalled();
+        expect(core.info).toHaveBeenCalledWith(
+            expect.stringContaining("not saving to GitHub's cache")
+        );
+        expect(core.setFailed).not.toHaveBeenCalled();
+    }
+);
+
+test("with a LAN store, a save goes there whatever github-save says", async () => {
+    nameStore();
+    try {
+        testUtils.setInput(Inputs.GitHubSave, "never");
+        (core.getState as jest.Mock)
+            .mockReturnValueOnce("Linux-node-new")
+            .mockReturnValueOnce("Linux-node-");
+        testUtils.setInput(Inputs.Path, "node_modules");
+
+        await saveImpl(new StateProvider());
+
+        expect(s3.saveCache).toHaveBeenCalledTimes(1);
+        expect(cache.saveCache).not.toHaveBeenCalled();
+    } finally {
+        forgetStore();
+    }
 });

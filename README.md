@@ -2,10 +2,12 @@
 
 > [!NOTE]
 > **This is Aurum Alpha's fork of [`actions/cache`](https://github.com/actions/cache).**
-> It adds one thing: when the runner names an S3-compatible store, `cache`,
+> It changes two things. When the runner names an S3-compatible store, `cache`,
 > `restore` and `save` keep their entries there instead of in GitHub's cache
-> service. When it names none, the action is upstream's, unchanged. Inputs,
-> outputs, keys and archive format are the same either way.
+> service. When it names none, the action is upstream's, except that it
+> saves nothing unless asked to, below. Inputs,
+> outputs, keys and archive format are upstream's, plus the one input
+> `github-save`.
 >
 > The runner controller sets these on a runner, and only while the store
 > answers its health check:
@@ -22,6 +24,14 @@
 > set warns once and uses GitHub's cache. A store that fails is a warning and a
 > miss, never a failed step, as upstream treats its own service: connects time
 > out after 2s, with one retry.
+>
+> Saving to GitHub's cache is off by default. With no store named, `cache`
+> and `save` take `github-save`: `never`, the default, saves nothing and
+> logs one line saying so; `always` saves to GitHub as upstream does. An
+> entry a pull request saves to GitHub's cache is readable by that pull
+> request alone, and every entry there is billed storage, while the store
+> keeps entries per repository at no charge. A save to the store happens
+> whatever `github-save` says. Restoring from GitHub's cache is unchanged.
 >
 > Entries live at `<owner/repo>/<version>/<key>`, the version being upstream's
 > hash of the paths and compression method. Matching is GitHub's: the key
