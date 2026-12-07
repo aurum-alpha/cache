@@ -32,19 +32,22 @@ jobs:
       contents: read
     uses: aurum-alpha/workflows/.github/workflows/job-freshness-gate.yml@main
 
-  # Warn-only, and in ci-ok's needs. This repository is a fork kept close to
-  # actions/cache: the standard's toolchain (pnpm, Node 26, TypeScript 7),
-  # exact pins and one workflow file would rewrite upstream's build and
-  # release and make every upstream merge conflict. So the findings stay in
-  # this job's log for anyone to read, and the job passes: a red check here
-  # would hold every pull request, since the merge bot waits on all of them.
-  # ci-ok gates what the fork adds: its tests and the round trip.
+  # In ci-ok's needs. The workflow files upstream ships are listed in
+  # upstream_workflows, so no rule reads them (010-ci.md, Forks). Still
+  # warn-only for the toolchain upstream builds with (Node, its package
+  # manager, version ranges) and for AGENTS.md; aurum-alpha/workflows#876
+  # decides those, and this comes off when they are settled.
   ci-conformance:
     permissions:
       contents: read
     uses: aurum-alpha/workflows/.github/workflows/job-ci-conformance.yml@main
     with:
       warn_only: true
+      upstream_workflows: >-
+        check-dist.yml close-inactive-issues.yml codeql.yml
+        issue-opened-workflow.yml licensed.yml pr-opened-workflow.yml
+        publish-immutable-actions.yml release-new-action-version.yml
+        workflow.yml
     secrets: inherit
 
   # Upstream's unit tests and the fork's, with lint over the fork's sources.

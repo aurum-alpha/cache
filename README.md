@@ -51,6 +51,14 @@
 > `round-trip` job in `ci.yml` does. To take a new upstream release, merge its tag
 > into `main`, run `npm ci && npm run build`, and commit `dist/`.
 >
+> The workflow files upstream ships are kept as upstream wrote them, and the
+> fork's own pipeline is `ci.yml`. `ci.yml` lists them in `upstream_workflows`
+> (`010-ci.md`, Forks). The ones that act on the repository are disabled in its
+> settings: `close-inactive-issues`, `issue-opened-workflow` and
+> `pr-opened-workflow`. `publish-immutable-actions` and
+> `release-new-action-version` run on a full release, so the fork publishes
+> only pre-releases.
+>
 > Plan and context: aurum-alpha/gha-runner-controller#818.
 
 This action allows caching dependencies and build outputs to improve workflow execution time.
