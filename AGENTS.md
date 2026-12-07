@@ -22,11 +22,13 @@ another repository belongs in the standard, not here.
 
 ## Work queue
 
-**GitHub Issues on `aurum-alpha/workflows`:**
-<https://github.com/aurum-alpha/workflows/issues>. The fork exists for the
-catalog, and its changes are tracked with the catalog's.
+**GitHub Issues on this repository:**
+<https://github.com/aurum-alpha/cache/issues>. A change to the fork is filed
+there, worked there and closed there. A catalog change that the fork's
+release feeds is tracked in `aurum-alpha/workflows` as well, and links its
+issue here.
 
-This repository's own Issues tab is not in use, and neither is Linear.
+Linear is not in use, and neither is upstream's tracker, `actions/cache`.
 
 ## Commands
 
