@@ -1,10 +1,11 @@
 name: CI
 
-# The fork's own CI, in its own file so upstream's workflows merge in
-# untouched. It carries the org's standard gate: ci-ok, the one check
-# main's ruleset requires, over the fork's tests and the S3 round trip.
-# Upstream's workflows (check-dist, licensed, workflow.yml, codeql) still
-# run beside it and are not part of ci-ok: they are upstream's to keep.
+# The fork's own CI. Upstream's workflows are the fork's test suite and run
+# as upstream wrote them; this file holds only the organisation's governance
+# (freshness-gate, ci-conformance) and what upstream's CI cannot test: the S3
+# round trip (010-ci.md, Forks). ci-ok rolls up these jobs. The fork's own
+# ruleset requires upstream's build and tests beside it, because GitHub's
+# auto-merge waits only on required checks.
 
 on:
   workflow_dispatch:
@@ -32,42 +33,20 @@ jobs:
       contents: read
     uses: aurum-alpha/workflows/.github/workflows/job-freshness-gate.yml@main
 
-  # In ci-ok's needs. The workflow files upstream ships are listed in
-  # upstream_workflows, so no rule reads them (010-ci.md, Forks). Still
-  # warn-only for the toolchain upstream builds with (Node, its package
-  # manager, version ranges) and for AGENTS.md; aurum-alpha/workflows#876
-  # decides those, and this comes off when they are settled.
+  # Upstream's workflow files are listed, so no rule reads them, and the
+  # toolchain checks are skipped because a fork builds with upstream's
+  # toolchain (010-ci.md, Forks). ci.yml itself is held to every rule.
   ci-conformance:
     permissions:
       contents: read
     uses: aurum-alpha/workflows/.github/workflows/job-ci-conformance.yml@main
     with:
-      warn_only: true
       upstream_workflows: >-
         check-dist.yml close-inactive-issues.yml codeql.yml
         issue-opened-workflow.yml licensed.yml pr-opened-workflow.yml
         publish-immutable-actions.yml release-new-action-version.yml
         workflow.yml
     secrets: inherit
-
-  # Upstream's unit tests and the fork's, with lint over the fork's sources.
-  test:
-    needs: [freshness-gate]
-    runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24.x
-          cache: npm
-      - run: npm ci
-      - name: Lint
-        run: npx eslint 'src/**/*.ts' '__tests__/**/*.ts' && npx prettier --check 'src/**/*.ts' '__tests__/**/*.ts'
-      - name: Test
-        run: npm test
 
   # Builds the action, starts a single-node Garage, and runs a save and
   # restore through the built dist/ bundles against it: exact hit, prefix
@@ -96,7 +75,7 @@ jobs:
         run: scripts/garage-dev.sh stop
 
   ci-ok:
-    needs: [freshness-gate, ci-conformance, test, round-trip]
+    needs: [freshness-gate, ci-conformance, round-trip]
     if: always()
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
