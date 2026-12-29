@@ -30,6 +30,9 @@ issue here.
 
 Linear is not in use, and neither is upstream's tracker, `actions/cache`.
 
+**Every pull request title starts with the issue identifier**, then says in one
+short sentence what the change does: `#NN Short sentence`.
+
 ## Commands
 
 Upstream's commands, verbatim. The toolchain is upstream's: npm and Node 24.
